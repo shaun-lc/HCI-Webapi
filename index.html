@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HomeHive 360 Tour</title>
+<meta name="claude:search" content="An interactive 360-degree virtual tour of an apartment for the HomeHive property app prototype. Drag to look around four rooms shown as real 360-degree photos rendered live in WebGL, switch rooms with tabs, and turn on an audio guide that reads each room aloud with the Web Speech API. Cream, olive and burgundy styling with a live log of the API calls.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Playfair+Display:ital,wght@1,400;1,500&display=swap">
+<style>
+/* VOICE: calm, trustworthy property app, matching the HomeHive Figma prototype
+   IDEA: the tour popup from the prototype, made real: a live 3D room you can stand in
+   PICTURE: the WebGL viewer, full width, with room tabs underneath
+   COLOUR and TYPE: HomeHive cream, olive, burgundy; Playfair Display italic headings, Inter body
+   LAYOUT: brand bar, viewer, controls and room text, then an "under the hood" band with the live API log */
+:root{color-scheme:light dark;--bg:light-dark(#fbf7ef,#16140f);--panel:light-dark(#ffffff,#211e17);--soft:light-dark(#f5efe4,#2a261d);--ink:light-dark(#1f1c17,#f3ede2);--sub:light-dark(#6b655c,#b8b0a2);--line:light-dark(#e4dccb,#3a3428);--olive:#4a5527;--bur:#7a2e2e;--cream:#fbf7ef}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.serif{font-family:"Playfair Display",Georgia,serif;font-style:italic;font-weight:400}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+button{font:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--bur);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:14px max(4vw,16px);border-bottom:1px solid var(--line);background:var(--bg)}
+.brand{font-family:"Playfair Display",Georgia,serif;font-style:italic;font-size:26px}
+.top .kick{font-size:13px;color:var(--sub)}
+.head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:16px}
+.head h1{margin:0;font-size:clamp(30px,4vw,44px);line-height:1.05}
+.eyebrow{font-family:"Playfair Display",Georgia,serif;font-style:italic;color:var(--bur);font-size:15px;margin:0 0 4px}
+.meta{color:var(--sub);font-size:14px}
+</style>
+<header class="top">
+  <span class="brand">HomeHive</span>
+  <span class="kick">Prototype demo for the property detail screen (D03 / M03)</span>
+</header>
+
+<style>
+.stage{position:relative;border-radius:16px;overflow:hidden;background:#1f1c17;height:clamp(320px,62vh,680px);box-shadow:0 10px 30px rgba(31,28,23,.18)}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+.stage canvas:active{cursor:grabbing}
+.fade{position:absolute;inset:0;background:#1f1c17;opacity:0;pointer-events:none;transition:opacity .35s}
+.fade.on{opacity:1}
+.hud{position:absolute;left:14px;top:14px;display:flex;gap:8px;flex-wrap:wrap}
+.pill{background:rgba(251,247,239,.92);color:#1f1c17;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:500}
+.pill.dark{background:rgba(31,28,23,.75);color:#fbf7ef}
+.hint{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);transition:opacity .6s}
+.hint.gone{opacity:0}
+.tr{position:absolute;right:14px;top:14px;display:flex;gap:8px}
+.icon{border:0;border-radius:999px;background:rgba(251,247,239,.92);color:#1f1c17;padding:8px 14px;font-size:13px;font-weight:500;min-height:36px}
+.msg{position:absolute;inset:0;display:none;place-items:center;text-align:center;color:#fbf7ef;padding:24px}
+.msg.on{display:grid}
+</style>
+<main class="band"><div class="wrap">
+  <div class="head">
+    <div>
+      <p class="eyebrow">step inside</p>
+      <h1>Sunrise Residences, Tower B</h1>
+      <div class="meta">Jalan 17/13, Petaling Jaya · 2 bed · 2 bath · 850 sqft · RM 485,000</div>
+    </div>
+    <span class="pill" style="background:var(--soft);color:var(--ink)">360° virtual tour</span>
+  </div>
+
+  <div class="stage" id="stage">
+    <canvas id="view" aria-label="360-degree view of the selected room. Drag, or use the arrow keys, to look around." tabindex="0"></canvas>
+    <div class="fade" id="fade"></div>
+    <div class="hud"><span class="pill" id="roomPill">Living room</span><span class="pill dark" id="apiPill">WebGL</span></div>
+    <div class="tr"><button class="icon" id="fsBtn" type="button">⛶ Fullscreen</button></div>
+    <span class="pill dark hint" id="hint">Drag or use the arrow keys to look around · scroll to zoom</span>
+    <div class="msg" id="msg"><p>This browser could not start WebGL, so the 3D tour cannot be shown here.<br>Try Chrome, Edge, Firefox or Safari on a recent device.</p></div>
+  </div>
+
+<style>
+.controls{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:start;margin-top:16px}
+.tabs{display:flex;gap:8px;flex-wrap:wrap}
+.tab{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:999px;padding:10px 16px;min-height:44px;font-size:14px;font-weight:500}
+.tab[aria-selected=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.file{border:1px dashed var(--line);border-radius:999px;padding:10px 16px;min-height:44px;font-size:14px;color:var(--sub);display:inline-flex;align-items:center;cursor:pointer}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+.audio{display:flex;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 14px}
+.switch{width:52px;height:30px;border-radius:999px;border:0;background:var(--line);position:relative;flex:none}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:left .2s}
+.switch[aria-checked=true]{background:var(--olive)}
+.switch[aria-checked=true]::after{left:25px}
+.audio b{display:block;font-size:14px}
+.audio small{color:var(--sub);font-size:13px}
+.ghost{border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:10px;padding:8px 12px;min-height:40px;font-size:13px}
+.desc{margin-top:16px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 20px}
+.desc h2{margin:0 0 6px;font-size:24px}
+.desc p{margin:0;max-width:70ch}
+.note{font-size:13px;color:var(--sub);margin-top:10px}
+@media(max-width:760px){.controls{grid-template-columns:minmax(0,1fr)}}
+</style>
+  <div class="controls">
+    <div class="tabs" role="tablist" aria-label="Rooms" id="tabs"></div>
+    <div class="audio">
+      <button class="switch" id="audioBtn" role="switch" aria-checked="false" aria-labelledby="audioLbl" type="button"></button>
+      <div><b id="audioLbl">Audio guide</b><small>Short room descriptions, read aloud</small></div>
+      <button class="ghost" id="replay" type="button">Replay</button>
+    </div>
+  </div>
+  <section class="desc" aria-live="polite">
+    <h2 id="roomTitle">Living room</h2>
+    <p id="roomText"></p>
+    <p class="note">The 360° photos are sample interiors from Poly Haven (CC0 licence), standing in for the photos an agent would upload for this listing. Load your own 360° photo with the dashed button to see it in the same viewer.</p>
+  </section>
+</div></main>
+
+<style>
+.hood{border-top:1px solid var(--line);background:var(--soft)}
+.hood h2{margin:0 0 4px;font-size:clamp(26px,3vw,34px)}
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 20px}
+.card h3{margin:0 0 4px;font-size:16px}
+.card p{margin:0 0 10px;color:var(--sub);font-size:14px}
+.stats{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;font-size:14px}
+.stats dt{color:var(--sub)}.stats dd{margin:0;font-weight:500;font-variant-numeric:tabular-nums}
+.log{margin-top:16px;background:#1f1c17;color:#e9e1d3;border-radius:14px;padding:14px 16px;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;max-height:220px;overflow:auto}
+.log ol{margin:0;padding:0;list-style:none}
+.log time{color:#9a938a;margin-right:8px}
+@media(max-width:760px){.cards{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band hood"><div class="wrap">
+  <p class="eyebrow">under the hood</p>
+  <h2>Two standard browser APIs run this page</h2>
+  <div class="cards">
+    <div class="card">
+      <h3>Visual: WebGL, through three.js r128</h3>
+      <p>Each room is a real 360° photo, loaded as a texture onto the inside of a 3D sphere and drawn by the graphics card many times a second, so dragging turns the camera inside the room.</p>
+      <dl class="stats">
+        <dt>Context</dt><dd id="sCtx">starting</dd>
+        <dt>Frame rate</dt><dd id="sFps">-</dd>
+        <dt>Triangles drawn</dt><dd id="sTri">-</dd>
+        <dt>Draw calls</dt><dd id="sCalls">-</dd>
+      </dl>
+    </div>
+    <div class="card">
+      <h3>Audio: Web Speech API (SpeechSynthesis)</h3>
+      <p>When the audio guide is on, each room description is passed to speechSynthesis.speak() and read aloud by a voice installed on the device.</p>
+      <dl class="stats">
+        <dt>Support</dt><dd id="sSup">checking</dd>
+        <dt>Voices available</dt><dd id="sVoices">-</dd>
+        <dt>Voice in use</dt><dd id="sVoice">-</dd>
+        <dt>Status</dt><dd id="sSpeak">idle</dd>
+      </dl>
+    </div>
+  </div>
+  <div class="log" aria-label="Live API log"><ol id="log"></ol></div>
+</div></section>
+
+<script src="vendor/three.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const logEl=$('log');
+function log(m){const li=document.createElement('li');const t=document.createElement('time');const d=new Date();t.textContent=d.toTimeString().slice(0,8);li.append(t,document.createTextNode(m));logEl.prepend(li);while(logEl.children.length>60)logEl.lastChild.remove();}
+
+const ROOMS=[
+ {id:'living',name:'Living room',img:'pano/living.jpg',yaw:1.15,text:'Two sofas face each other across a patterned rug, with a wood-burning fireplace between them and curtains on both windows. A doorway leads through to the hallway and the stairs.'},
+ {id:'bedroom',name:'Master bedroom',img:'pano/bedroom.jpg',yaw:2.2,text:'Floor-to-ceiling windows wrap around the room and look out over open country. Two beds sit on a large rug, and a dining table and a wood stove share the same space.'},
+ {id:'kitchen',name:'Kitchen',img:'pano/kitchen.jpg',yaw:4.2,text:'This open-plan space has a white kitchen counter with a sink on one side and a fridge and cabinets on the other, with a tall window and a raised sleeping area between them.'},
+ {id:'balcony',name:'Balcony',img:'pano/balcony.jpg',yaw:-0.2,text:'A covered balcony with a long outdoor dining table and glass railings, looking out over gardens and rooftops towards the sea.'}
+];
+let current='living';
+
+/* ---------- tabs and text ---------- */
+const tabs=$('tabs');
+function renderTabs(){tabs.innerHTML=ROOMS.map(r=>'<button class="tab" role="tab" type="button" data-id="'+r.id+'" aria-selected="'+(r.id===current)+'">'+r.name+'</button>').join('')+
+ '<label class="file">+ Load a 360° photo<input type="file" id="photo" accept="image/jpeg,image/png,image/webp"></label>';
+ $('photo').addEventListener('change',onPhoto);}
+function setText(r){$('roomTitle').textContent=r.name;$('roomText').textContent=r.text;$('roomPill').textContent=r.name;}
+
+/* ---------- Web Speech API ---------- */
+const synth=window.speechSynthesis;let audioOn=false;let voice=null;
+function pickVoice(){if(!synth)return;const vs=synth.getVoices();$('sVoices').textContent=vs.length||'loading';
+ voice=vs.find(v=>v.lang==='en-GB')||vs.find(v=>/^en/i.test(v.lang))||vs[0]||null;$('sVoice').textContent=voice?voice.name+' ('+voice.lang+')':'browser default';}
+if(synth){$('sSup').textContent='available';pickVoice();synth.addEventListener&&synth.addEventListener('voiceschanged',()=>{pickVoice();log('speechSynthesis: voiceschanged, '+synth.getVoices().length+' voices');});log('Web Speech API detected: window.speechSynthesis');}
+else{$('sSup').textContent='not supported in this browser';$('audioBtn').disabled=true;log('Web Speech API not available in this browser');}
+function speak(r){if(!synth||!audioOn)return;synth.cancel();const u=new SpeechSynthesisUtterance(r.name+'. '+r.text);u.lang='en-GB';if(voice)u.voice=voice;u.rate=1;u.pitch=1;
+ u.onstart=()=>{$('sSpeak').textContent='speaking: '+r.name;log('SpeechSynthesisUtterance started: "'+r.name+'"');};
+ u.onend=()=>{$('sSpeak').textContent='idle';log('SpeechSynthesisUtterance ended');};
+ u.onerror=e=>{$('sSpeak').textContent='error: '+e.error;log('speech error: '+e.error);};
+ try{synth.speak(u);log('speechSynthesis.speak() called for "'+r.name+'"');}catch(e){log('speech refused by browser');}}
+$('audioBtn').addEventListener('click',()=>{audioOn=!audioOn;$('audioBtn').setAttribute('aria-checked',audioOn);log('Audio guide switched '+(audioOn?'on':'off'));
+ if(audioOn)speak(roomById(current));else if(synth){synth.cancel();$('sSpeak').textContent='idle';log('speechSynthesis.cancel() called');}});
+$('replay').addEventListener('click',()=>{if(!audioOn){audioOn=true;$('audioBtn').setAttribute('aria-checked',true);}speak(roomById(current));});
+function roomById(id){return ROOMS.find(r=>r.id===id)||photoRoom;}
+let photoRoom=null;
+
+/* ---------- WebGL scene ---------- */
+const canvas=$('view');let renderer;
+if(!window.THREE){$('msg').classList.add('on');$('sCtx').textContent='three.js did not load';log('three.js could not be loaded');}
+else{try{renderer=new THREE.WebGLRenderer({canvas,antialias:true});}catch(e){renderer=null;}}
+if(window.THREE&&!renderer){$('msg').classList.add('on');$('sCtx').textContent='WebGL unavailable';log('WebGL context could not be created');}
+
+if(renderer){
+const T=THREE;
+renderer.setPixelRatio(Math.min(2,window.devicePixelRatio||1));
+renderer.outputEncoding=T.sRGBEncoding;
+const gl=renderer.getContext();
+$('sCtx').textContent=(renderer.capabilities.isWebGL2?'WebGL 2':'WebGL 1')+' · '+gl.getParameter(gl.VERSION);
+$('apiPill').textContent=renderer.capabilities.isWebGL2?'WebGL 2':'WebGL 1';
+log('THREE.WebGLRenderer created ('+(renderer.capabilities.isWebGL2?'WebGL 2':'WebGL 1')+'), max texture '+renderer.capabilities.maxTextureSize+'px');
+
+const scene=new T.Scene();
+const camera=new T.PerspectiveCamera(72,1,0.05,600);
+let yaw=0,pitch=-0.05,fov=72,auto=true;
+
+/* helpers */
+const C=h=>new T.Color(h);
+function mat(c,r=0.85,m=0,extra={}){return new T.MeshStandardMaterial(Object.assign({color:C(c),roughness:r,metalness:m},extra));}
+function box(g,w,h,d,m,x,y,z,ry=0){const o=new T.Mesh(new T.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.rotation.y=ry;o.castShadow=o.receiveShadow=true;g.add(o);return o;}
+function cyl(g,rt,rb,h,m,x,y,z,seg=24){const o=new T.Mesh(new T.CylinderGeometry(rt,rb,h,seg),m);o.position.set(x,y,z);o.castShadow=o.receiveShadow=true;g.add(o);return o;}
+function tex(w,h,draw,rep){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);const t=new T.CanvasTexture(c);t.encoding=T.sRGBEncoding;if(rep){t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(rep[0],rep[1]);}t.anisotropy=4;return t;}
+function rng(s){return()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+const loader=new T.TextureLoader();const cache={};let active=null;
+function sphere(t){const geo=new T.SphereGeometry(50,64,32);geo.scale(-1,1,1);const g=new T.Group();g.add(new T.Mesh(geo,new T.MeshBasicMaterial({map:t,toneMapped:false})));return g;}
+function load(r){if(cache[r.id])return Promise.resolve(cache[r.id]);
+  return new Promise((res,rej)=>{const t0=performance.now();loader.load(r.img,t=>{t.encoding=T.sRGBEncoding;t.anisotropy=renderer.capabilities.getMaxAnisotropy();
+    cache[r.id]={g:sphere(t),cam:[0,0,0],yaw:r.yaw};log('TextureLoader: '+r.img+' ('+t.image.width+' x '+t.image.height+') uploaded to the GPU in '+Math.round(performance.now()-t0)+' ms');res(cache[r.id]);},undefined,()=>{log('Could not load '+r.img);rej();});});}
+let busy=0;
+function show(id,fromUser){const r=roomById(id);const fade=$('fade');const my=++busy;fade.classList.add('on');$('roomPill').textContent='Loading '+r.name+'…';
+  const p=id==='photo'?Promise.resolve(photoScene):load(r);
+  p.then(sc=>{if(my!==busy)return;setTimeout(()=>{if(active)scene.remove(active.g);active=sc;scene.add(active.g);camera.position.set(...active.cam);yaw=active.yaw||0;pitch=0;current=id;renderTabs();setText(r);
+    log('scene.add(): switched to '+r.name);fade.classList.remove('on');if(fromUser)speak(r);
+    if(!fromUser)ROOMS.forEach(x=>load(x).catch(()=>{}));},fromUser?200:0);}).catch(()=>{fade.classList.remove('on');$('roomPill').textContent=r.name;});}
+let photoScene=null;
+function onPhoto(e){const f=e.target.files&&e.target.files[0];if(!f)return;const url=URL.createObjectURL(f);const img=new Image();img.onload=()=>{const t=new T.Texture(img);t.encoding=T.sRGBEncoding;t.needsUpdate=true;
+  const geo=new T.SphereGeometry(50,64,32);geo.scale(-1,1,1);const g=new T.Group();g.add(new T.Mesh(geo,new T.MeshBasicMaterial({map:t,toneMapped:false})));
+  photoScene={g,cam:[0,0,0],yaw:0};photoRoom={id:'photo',name:'Your 360° photo',text:'This is the 360-degree photo you loaded, wrapped around the viewer as an equirectangular panorama.'};
+  log('Loaded '+f.name+' ('+img.width+' x '+img.height+') as an equirectangular texture');show('photo',true);};img.src=url;}
+
+/* look controls */
+let drag=null;
+canvas.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,yaw,pitch};auto=false;canvas.setPointerCapture(e.pointerId);$('hint').classList.add('gone');});
+canvas.addEventListener('pointermove',e=>{if(!drag)return;const k=fov/72*0.005;yaw=drag.yaw+(e.clientX-drag.x)*k;pitch=Math.max(-1.2,Math.min(1.2,drag.pitch+(e.clientY-drag.y)*k));});
+canvas.addEventListener('pointerup',()=>drag=null);canvas.addEventListener('pointercancel',()=>drag=null);
+canvas.addEventListener('wheel',e=>{e.preventDefault();fov=Math.max(40,Math.min(90,fov+e.deltaY*0.03));camera.fov=fov;camera.updateProjectionMatrix();},{passive:false});
+canvas.addEventListener('keydown',e=>{const s=0.08;if(e.key==='ArrowLeft')yaw+=s;else if(e.key==='ArrowRight')yaw-=s;else if(e.key==='ArrowUp')pitch=Math.min(1.2,pitch+s);else if(e.key==='ArrowDown')pitch=Math.max(-1.2,pitch-s);else return;auto=false;e.preventDefault();});
+
+tabs.addEventListener('click',e=>{const b=e.target.closest('.tab');if(!b||b.dataset.id===current)return;log('Room tab clicked: '+b.textContent);show(b.dataset.id,true);});
+tabs.addEventListener('keydown',e=>{if(!/Arrow(Left|Right)/.test(e.key))return;const ids=ROOMS.map(r=>r.id);let i=ids.indexOf(current);i=(i+(e.key==='ArrowRight'?1:ids.length-1))%ids.length;show(ids[i],true);setTimeout(()=>{const t=tabs.querySelector('[data-id="'+ids[i]+'"]');t&&t.focus();},300);});
+$('fsBtn').addEventListener('click',()=>{const st=$('stage');try{if(document.fullscreenElement)document.exitFullscreen();else st.requestFullscreen().catch(()=>log('Fullscreen was refused by the browser'));}catch(e){log('Fullscreen is not available here');}});
+
+const ro=new ResizeObserver(()=>{const w=canvas.clientWidth,h=canvas.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();});ro.observe(canvas);
+const reduce=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+let frames=0,last=performance.now(),tick=0;
+function loop(now){if(auto&&!reduce)yaw+=0.0012;const dir=new T.Vector3(-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch));camera.lookAt(camera.position.clone().add(dir));
+  renderer.render(scene,camera);frames++;if(now-last>1000){$('sFps').textContent=Math.round(frames*1000/(now-last))+' fps';$('sTri').textContent=renderer.info.render.triangles.toLocaleString();$('sCalls').textContent=renderer.info.render.calls;frames=0;last=now;}
+  requestAnimationFrame(loop);}
+renderTabs();show('living',false);requestAnimationFrame(loop);
+}
+else{renderTabs();setText(ROOMS[0]);}
+}
+</script>
+</body>
+</html>
